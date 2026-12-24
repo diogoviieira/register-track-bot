@@ -105,6 +105,7 @@ LEGACY_MAP = {
     ("Home", "Net"): ("Casa", "Net"),
     ("Home", "Me Mimei"): ("Casa", "Mimei-me"),
     ("Home", "Other"): ("Casa", "Compras"),
+    ("Home", "Groceries"): ("Necessidades", "Supermercado"),
     ("Car", "Fuel"): ("Carro", "Gasóleo"),
     ("Car", "Maintenance"): ("Carro", "Manutenção"),
     ("Car", "Insurance"): ("Carro", "Manutenção"),

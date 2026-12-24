@@ -31,7 +31,8 @@ DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "finance_tracker.
 TABLES = ("expenses", "incomes", "investments")
 
 FOLDED_MAP = {(cat, fold(sub)): (cat, sub) for cat, sub in LEGACY_MAP}
-SOURCES_PER_TARGET = Counter(LEGACY_MAP.values())
+# Quantos nomes antigos diferentes se juntam em cada nome novo
+SOURCES_PER_TARGET = Counter(new for new, _ in {(new, old[1]) for old, new in LEGACY_MAP.items()})
 # Categoria nova de cada categoria antiga, para saber quando um registo muda de grupo
 HOME_CATEGORY = {
     "Home": "Casa", "Car": "Carro", "Lazer": "Lazer", "Travel": "Viagens",
