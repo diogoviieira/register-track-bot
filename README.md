@@ -137,7 +137,7 @@ python run_bot.py
 | 🏥 **Saúde** | Farmácia, Suplementos, Hospital |
 | 📦 **Outros** | Be, Mi mimei, Prendas, Pet, Outros |
 | 💵 **Receitas** | Salário, Coverflex, Vinted, Cashback, Juros Revolut, Juros P2P, Juros TR, Dividendos XTB, Outros |
-| 📈 **Investimentos** | XTB, Go Parity, Emergência, Trade Republic |
+| 📈 **Investimentos** | XTB, Go Parity, Emergência, Poupança |
 
 All categories are defined in `src/categories.py`.
 

@@ -62,7 +62,7 @@ SUBCATEGORIES = {
     ],
     INVEST_CATEGORY: [
         ["XTB", "Go Parity"],
-        ["Emergência", "Trade Republic"],
+        ["Emergência", "Poupança"],
     ],
 }
 
@@ -97,7 +97,7 @@ TEXT_SUBCATEGORY_OPTIONS = {"Subscrições": "Outra"}
 # --- Nomes antigos (usados só pela migração) --------------------------------
 
 # (categoria antiga, subcategoria antiga) -> (categoria nova, subcategoria nova)
-# Invest/Poupança não está aqui de propósito: falta decidir o destino.
+# Os nomes que não mudam (Invest/XTB e Invest/Poupança) não precisam de estar aqui.
 LEGACY_MAP = {
     ("Home", "Rent"): ("Casa", "Renda"),
     ("Home", "Light"): ("Casa", "Luz"),
