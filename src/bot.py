@@ -24,6 +24,19 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 
+from categories import (
+    CATEGORY_EMOJIS,
+    EXPENSE_CATEGORIES,
+    SUBCATEGORIES,
+    TEXT_SUBCATEGORY_OPTIONS,
+    display_category,
+    find_option,
+    flatten,
+    fold,
+    match_subscription,
+    should_require_description,
+)
+
 # Configure logging
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
@@ -88,91 +101,8 @@ MAX_SUBSCRIPTION = 50
 
 # Entry type selection
 ENTRY_TYPE_OPTIONS = [
-    ["Expenses", "Income", "Invest"]
+    ["Despesas", "Receitas", "Investimentos"]
 ]
-
-# Main categories (expenses)
-EXPENSE_CATEGORIES = [
-    ["Home", "Car"],
-    ["Lazer", "Travel"],
-    ["Needs", "Health"],
-    ["Subscriptions"],
-    ["Others"]
-]
-
-# Legacy combined categories (kept for compatibility)
-CATEGORIES = [
-    ["Home", "Car"],
-    ["Lazer", "Travel"],
-    ["Needs", "Health"],
-    ["Subscriptions"],
-    ["Others", "Incomes"]
-]
-
-# Subcategories for each main category
-SUBCATEGORIES = {
-    "Home": [
-        ["Rent", "Light"],
-        ["Water", "Net"],
-        ["Me Mimei"],
-        ["Other"]
-    ],
-    "Car": [
-        ["Fuel", "Insurance"],
-        ["Maintenance", "Parking"],
-        ["Via Verde", "Other"]
-    ],
-    "Lazer": [
-        ["Dining Out", "Movies/Shows"],
-        ["Hobbies", "Coffees"],
-        ["Other"]
-    ],
-    "Travel": [
-        ["Flights", "Hotels"],
-        ["Transportation", "Food"],
-        ["Activities", "Other"]
-    ],
-    "Needs": [
-        ["Groceries", "Clothing"],
-        ["Personal Care"],
-        ["Other"]
-    ],
-    "Health": [
-        ["Doctor", "Pharmacy"],
-        ["Hospital_Urgency", "Gym"],
-        ["Supplements", "Other"]
-    ],
-    "Others": [
-        ["Gifts", "Pet"],
-        ["Mi Mimei", "Maomao"],
-        ["Other"]
-    ],
-    "Incomes": [
-        ["Refeição", "Subsídio"],
-        ["Bónus", "Salary"],
-        ["Interest", "Others"]
-    ],
-    "Invest": [
-        ["XTB", "GoParity"],
-        ["Poupança", "Ajuntamento"]
-    ]
-}
-
-DESCRIPTION_REQUIRED_CATEGORIES = {"Lazer", "Needs", "Others"}
-
-# Categories that require free-text subcategory input
-TEXT_SUBCATEGORY_CATEGORIES = {
-    "Subscriptions"
-}
-
-
-def should_require_description(category: str, subcategory: str) -> bool:
-    """Check if description is required for this category/subcategory"""
-    if category in DESCRIPTION_REQUIRED_CATEGORIES:
-        return True
-    if category == "Invest" and subcategory == "Ajuntamento":
-        return True
-    return False
 
 
 def get_today_date() -> str:
@@ -192,6 +122,9 @@ def get_db_connection():
     if not hasattr(thread_local, "connection"):
         thread_local.connection = sqlite3.connect(DB_FILE, check_same_thread=False)
         thread_local.connection.row_factory = sqlite3.Row
+        # SQLite's LIKE is not accent-insensitive, so /search compares folded text
+        thread_local.connection.create_function("fold", 1, fold)
+        thread_local.connection.create_function("display_category", 1, display_category)
     
     conn = thread_local.connection
     try:
@@ -215,7 +148,7 @@ def format_success_message(category: str, subcategory: str, amount: float, descr
     
     return (
         f"✅ {entry_type} saved successfully{date_msg}!\n\n"
-        f"📋 Category: {category}\n"
+        f"📋 Category: {display_category(category)}\n"
         f"🏷️ Subcategory: {subcategory}\n"
         f"{emoji} Amount: €{amount:.2f}\n"
         f"📝 Description: {description}\n\n"
@@ -232,12 +165,12 @@ async def handle_error(update: Update, error: Exception, operation: str, logger_
 
 def format_expense_line(row) -> str:
     """Format a single expense line for display from database row"""
-    return f"• {row['category']} > {row['subcategory']}: €{row['amount']:.2f} - {row['description']}"
+    return f"• {display_category(row['category'])} > {row['subcategory']}: €{row['amount']:.2f} - {row['description']}"
 
 
 def format_expense_numbered(index: int, row) -> str:
     """Format a numbered expense line for selection lists"""
-    return f"{index}. {row['category']} > {row['subcategory']}: €{row['amount']:.2f} - {row['description']}"
+    return f"{index}. {display_category(row['category'])} > {row['subcategory']}: €{row['amount']:.2f} - {row['description']}"
 
 
 def get_week_dates():
@@ -388,8 +321,8 @@ def generate_pdf_report(expenses: list, incomes: list, period_name: str, start_d
     
     summary_data = [
         ['Category', 'Amount'],
-        ['Total Incomes', f"€{total_incomes:.2f}"],
-        ['Total Expenses', f"€{total_expenses:.2f}"],
+        ['Total Receitas', f"€{total_incomes:.2f}"],
+        ['Total Despesas', f"€{total_expenses:.2f}"],
         ['Balance', f"€{balance:.2f}"]
     ]
     
@@ -411,7 +344,7 @@ def generate_pdf_report(expenses: list, incomes: list, period_name: str, start_d
     
     # Expenses by category
     if expenses:
-        expenses_header = Paragraph("📉 Expenses by Category", header_style)
+        expenses_header = Paragraph("📉 Despesas por categoria", header_style)
         elements.append(expenses_header)
         
         # Group by category
@@ -437,7 +370,7 @@ def generate_pdf_report(expenses: list, incomes: list, period_name: str, start_d
         elements.append(Spacer(1, 8*mm))
         
         # Detailed expenses
-        expenses_detail_header = Paragraph("📋 Expense Details", header_style)
+        expenses_detail_header = Paragraph("📋 Despesas", header_style)
         elements.append(expenses_detail_header)
         
         exp_data = [['Date', 'Category', 'Subcategory', 'Amount', 'Description']]
@@ -465,14 +398,14 @@ def generate_pdf_report(expenses: list, incomes: list, period_name: str, start_d
     
     # Incomes section
     if incomes:
-        incomes_header = Paragraph("📈 Income Details", header_style)
+        incomes_header = Paragraph("📈 Receitas", header_style)
         elements.append(incomes_header)
         
         inc_data = [['Date', 'Category', 'Subcategory', 'Amount', 'Description']]
         for row in incomes:
             inc_data.append([
                 row['date'],
-                row['category'],
+                display_category(row['category']),
                 row['subcategory'],
                 f"€{row['amount']:.2f}",
                 row['description'][:25] + '...' if len(row['description']) > 25 else row['description']
@@ -675,8 +608,8 @@ async def generate_and_send_pdf(update: Update, user_id: int, start_date: str, e
             filename=filename,
             caption=f"📊 *Financial Report - {period_name}*\n\n"
                    f"📅 Period: {start_date} to {end_date}\n"
-                   f"📉 Expenses: {len(expenses)} entries\n"
-                   f"📈 Incomes: {len(incomes)} entries",
+                   f"📉 Despesas: {len(expenses)} entries\n"
+                   f"📈 Receitas: {len(incomes)} entries",
             parse_mode="Markdown"
         )
         
@@ -820,18 +753,19 @@ async def search_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         if len(parts) < 2:
             await update.message.reply_text(
-                "🔍 **Search Expenses & Incomes**\n\n"
+                "🔍 **Search Despesas, Receitas & Investimentos**\n\n"
                 "Usage: `/search <category>`\n\n"
                 "Examples:\n"
-                "/search Home\n"
-                "/search Groceries\n"
-                "/search Rent\n\n"
+                "/search Casa\n"
+                "/search Supermercado\n"
+                "/search Renda\n\n"
                 "You can search by category or subcategory.",
                 parse_mode="Markdown"
             )
             return
         
         search_term = parts[1].strip()
+        folded_term = fold(search_term)
         
         # Search in expenses, investments and incomes
         with get_db_connection() as conn:
@@ -840,25 +774,25 @@ async def search_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # Search expenses
             cursor.execute("""
                 SELECT 'expense' as type, * FROM expenses
-                WHERE user_id = ? AND (category LIKE ? OR subcategory LIKE ?)
+                WHERE user_id = ? AND (instr(fold(category), ?) OR instr(fold(display_category(category)), ?) OR instr(fold(subcategory), ?))
                 ORDER BY date DESC, time DESC
-            """, (user_id, f"%{search_term}%", f"%{search_term}%"))
+            """, (user_id, folded_term, folded_term, folded_term))
             expenses = cursor.fetchall()
 
             # Search investments
             cursor.execute("""
                 SELECT 'invest' as type, * FROM investments
-                WHERE user_id = ? AND (category LIKE ? OR subcategory LIKE ?)
+                WHERE user_id = ? AND (instr(fold(category), ?) OR instr(fold(display_category(category)), ?) OR instr(fold(subcategory), ?))
                 ORDER BY date DESC, time DESC
-            """, (user_id, f"%{search_term}%", f"%{search_term}%"))
+            """, (user_id, folded_term, folded_term, folded_term))
             invests = cursor.fetchall()
             
             # Search incomes
             cursor.execute("""
                 SELECT 'income' as type, * FROM incomes
-                WHERE user_id = ? AND (category LIKE ? OR subcategory LIKE ?)
+                WHERE user_id = ? AND (instr(fold(category), ?) OR instr(fold(display_category(category)), ?) OR instr(fold(subcategory), ?))
                 ORDER BY date DESC, time DESC
-            """, (user_id, f"%{search_term}%", f"%{search_term}%"))
+            """, (user_id, folded_term, folded_term, folded_term))
             incomes = cursor.fetchall()
         
         if not expenses and not incomes and not invests:
@@ -875,7 +809,7 @@ async def search_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Expenses section
         if expenses:
             expense_total = 0.0
-            message += "💸 **Expenses:**\n"
+            message += "💸 **Despesas:**\n"
             for exp in expenses:
                 amount = exp['amount']
                 expense_total += amount
@@ -885,21 +819,21 @@ async def search_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # Investments section
         if invests:
             invest_total = 0.0
-            message += "📈 **Investments:**\n"
+            message += "📈 **Investimentos:**\n"
             for inv in invests:
                 amount = inv['amount']
                 invest_total += amount
-                message += f"• {inv['date']} | {inv['category']} > {inv['subcategory']}: €{amount:.2f}\n"
+                message += f"• {inv['date']} | {display_category(inv['category'])} > {inv['subcategory']}: €{amount:.2f}\n"
             message += f"Total: €{invest_total:.2f}\n\n"
         
         # Incomes section
         if incomes:
             income_total = 0.0
-            message += "💵 **Incomes:**\n"
+            message += "💵 **Receitas:**\n"
             for inc in incomes:
                 amount = inc['amount']
                 income_total += amount
-                message += f"• {inc['date']} | {inc['category']} > {inc['subcategory']}: €{amount:.2f}\n"
+                message += f"• {inc['date']} | {display_category(inc['category'])} > {inc['subcategory']}: €{amount:.2f}\n"
             message += f"Total: €{income_total:.2f}"
         
         await update.message.reply_text(message, parse_mode="Markdown")
@@ -1061,7 +995,7 @@ async def generate_and_send_stats(update: Update, user_id: int, year_month: str)
         
         message += f"💸 Expenses: €{total_expense_month:.2f}\n"
         message += f"📈 Investido: €{total_invest_month:.2f}\n"
-        message += f"💵 Incomes: €{total_income_month:.2f}\n"
+        message += f"💵 Receitas: €{total_income_month:.2f}\n"
         message += f"📈 Balance: €{balance_month:.2f}\n\n"
         
         # Top 5 expense categories this month
@@ -1069,7 +1003,7 @@ async def generate_and_send_stats(update: Update, user_id: int, year_month: str)
             message += f"🏆 **Top 5 Expense Categories** ({period}):\n"
             for i, cat in enumerate(expense_categories[:5], start=1):
                 percentage = (cat['total'] / total_expense_month * 100) if total_expense_month > 0 else 0
-                message += f"{i}. {cat['category']} > {cat['subcategory']}: €{cat['total']:.2f} ({percentage:.1f}%)\n"
+                message += f"{i}. {display_category(cat['category'])} > {cat['subcategory']}: €{cat['total']:.2f} ({percentage:.1f}%)\n"
             message += "\n"
         
         # Averages (daily average now uses total days in month)
@@ -1116,7 +1050,7 @@ async def expense_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     ]
     
     await update.message.reply_text(
-        "💸 **View Expenses**\n\n"
+        "💸 **View Despesas**\n\n"
         "Choose the period:\n\n"
         "💡 Use /cancel to stop.",
         parse_mode="Markdown",
@@ -1137,7 +1071,7 @@ async def invest_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     ]
 
     await update.message.reply_text(
-        "📈 **View Investments**\n\n"
+        "📈 **View Investimentos**\n\n"
         "Choose the period:\n\n"
         "💡 Use /cancel to stop.",
         parse_mode="Markdown",
@@ -1299,7 +1233,7 @@ async def income_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     ]
     
     await update.message.reply_text(
-        "💵 **View Incomes**\n\n"
+        "💵 **View Receitas**\n\n"
         "Choose the period:\n\n"
         "💡 Use /cancel to stop.",
         parse_mode="Markdown",
@@ -1488,11 +1422,11 @@ async def show_entries_by_period(update: Update, context: ContextTypes.DEFAULT_T
         
         # Build message
         total = sum(row['amount'] for row in entries)
-        label = "Investments" if entry_type == "invest" else f"{entry_type.capitalize()}s"
+        label = {"invest": "Investimentos", "income": "Receitas"}.get(entry_type, "Despesas")
         message = f"{emoji} **{label}** ({start_date} to {end_date}):\n\n"
         
         for entry in entries:
-            message += f"• {entry['date']} | {entry['category']} > {entry['subcategory']}: €{entry['amount']:.2f}\n"
+            message += f"• {entry['date']} | {display_category(entry['category'])} > {entry['subcategory']}: €{entry['amount']:.2f}\n"
         
         message += f"\n**Total: €{total:.2f}** ({len(entries)} entries)"
         
@@ -1506,67 +1440,22 @@ async def show_entries_by_period(update: Update, context: ContextTypes.DEFAULT_T
 
 async def categories_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Show all available categories and subcategories"""
-    message = "📂 All Categories & Subcategories\n\n"
+    message = "📂 All Categories & Subcategories\n\n💸 DESPESAS:\n\n"
     
-    # Expense categories
-    message += "💸 EXPENSES:\n\n"
+    for category in flatten(EXPENSE_CATEGORIES):
+        message += f"{CATEGORY_EMOJIS[category]} {category}\n"
+        for sub in flatten(SUBCATEGORIES[category]):
+            note = " (free text)" if sub == TEXT_SUBCATEGORY_OPTIONS.get(category) else ""
+            message += f"   • {sub}{note}\n"
+        message += "\n"
     
-    for category in ["Home", "Car", "Lazer", "Travel", "Needs", "Health", "Subscriptions", "Others"]:
-        if category in SUBCATEGORIES:
-            # Category emoji mapping
-            category_emojis = {
-                "Home": "🏠",
-                "Car": "🚗",
-                "Lazer": "🎮",
-                "Travel": "✈️",
-                "Needs": "🛒",
-                "Health": "🏥",
-                "Subscriptions": "📺",
-                "Others": "📦"
-            }
-            
-            emoji = category_emojis.get(category, "📌")
-            message += f"{emoji} {category}\n"
-            
-            # Get subcategories
-            if category == "Subscriptions":
-                message += "   → (Free text input)\n\n"
-            else:
-                subcats = SUBCATEGORIES[category]
-                # Flatten the keyboard structure
-                all_subs = []
-                for row in subcats:
-                    all_subs.extend(row)
-                
-                for sub in all_subs:
-                    message += f"   • {sub}\n"
-                message += "\n"
-    
-    # Income categories
-    message += "💵 INCOMES:\n\n"
-    
-    if "Incomes" in SUBCATEGORIES:
-        subcats = SUBCATEGORIES["Incomes"]
-        all_subs = []
-        for row in subcats:
-            all_subs.extend(row)
-        
-        for sub in all_subs:
+    for category in ("Incomes", "Invest"):
+        message += f"{CATEGORY_EMOJIS[category]} {display_category(category).upper()}:\n\n"
+        for sub in flatten(SUBCATEGORIES[category]):
             message += f"   • {sub}\n"
-
-    # Investment categories
-    message += "\n📈 INVEST:\n\n"
-
-    if "Invest" in SUBCATEGORIES:
-        subcats = SUBCATEGORIES["Invest"]
-        all_subs = []
-        for row in subcats:
-            all_subs.extend(row)
-
-        for sub in all_subs:
-            message += f"   • {sub}\n"
+        message += "\n"
     
-    message += "\n💡 Use /add to create a new entry!"
+    message += "💡 Use /add to create a new entry!"
     
     await update.message.reply_text(message)
 
@@ -1577,9 +1466,9 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "🤖 **Finance Tracker - Help**\n\n"
         "━━━━━━━━━━━━━━━━━━\n\n"
         "🔑 **KEY TYPES**\n"
-        "• Expenses\n"
-        "• Invest\n"
-        "• Income\n\n"
+        "• Despesas\n"
+        "• Investimentos\n"
+        "• Receitas\n\n"
         
         "✨ **GETTING STARTED**\n"
         "• /add → Add new expense, income or investment\n"
@@ -1596,7 +1485,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "• /edit → Modify an entry (period-based)\n"
         "• /delete → Remove an entry (period-based)\n"
         "• /search → Find by category\n"
-        "  _Example: /search groceries_\n\n"
+        "  _Example: /search supermercado_\n\n"
         
         "📄 **EXPORT**\n"
         "• /pdf → Generate PDF report\n\n"
@@ -1649,7 +1538,7 @@ async def handle_add_type(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     selection = update.message.text.strip()
     selection_lower = selection.lower()
 
-    if selection_lower in ["expense", "expenses"]:
+    if selection_lower in ["despesa", "despesas", "expense", "expenses"]:
         context.user_data["entry_type"] = "expense"
         expense_keyboard = add_emoji_to_keyboard(EXPENSE_CATEGORIES, "💸")
         await update.message.reply_text(
@@ -1660,7 +1549,7 @@ async def handle_add_type(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
         return CATEGORY
 
-    if selection_lower in ["income", "incomes"]:
+    if selection_lower in ["receita", "receitas", "income", "incomes"]:
         context.user_data["entry_type"] = "income"
         context.user_data["category"] = "Incomes"
         income_keyboard = add_emoji_to_keyboard(SUBCATEGORIES["Incomes"], "💵")
@@ -1672,7 +1561,7 @@ async def handle_add_type(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
         return SUBCATEGORY
 
-    if selection_lower in ["invest", "investment", "investments"]:
+    if selection_lower in ["investimento", "investimentos", "invest", "investment", "investments"]:
         context.user_data["entry_type"] = "invest"
         context.user_data["category"] = "Invest"
         invest_keyboard = add_emoji_to_keyboard(SUBCATEGORIES["Invest"], "📈")
@@ -1685,7 +1574,7 @@ async def handle_add_type(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return SUBCATEGORY
 
     await update.message.reply_text(
-        "Please choose Income, Expenses or Invest:",
+        "Please choose Despesas, Receitas or Investimentos:",
         reply_markup=ReplyKeyboardMarkup(ENTRY_TYPE_OPTIONS, one_time_keyboard=True),
     )
     return ADD_TYPE
@@ -1693,55 +1582,65 @@ async def handle_add_type(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 async def category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Store category and ask for subcategory"""
-    selected_category = update.message.text.replace("💸 ", "").strip()
-    context.user_data["category"] = selected_category
-
-    if selected_category in TEXT_SUBCATEGORY_CATEGORIES:
-        await update.message.reply_text(
-            f"Category: {selected_category}\n\n"
-            "Please write the name of the subscription:",
-            reply_markup=ReplyKeyboardRemove(),
-        )
-        return SUBCATEGORY
+    selected_category = find_option(update.message.text.replace("💸 ", ""), EXPENSE_CATEGORIES)
     
-    # Get subcategories for the selected category
-    if selected_category in SUBCATEGORIES:
-        subcats = SUBCATEGORIES[selected_category]
-        emoji = "💸"
-        subcat_keyboard = add_emoji_to_keyboard(subcats, emoji)
+    # Only accept listed categories (old keyboards may still show old names)
+    if selected_category is None:
         await update.message.reply_text(
-            f"Category: {selected_category}\n\n"
-            "Please select a subcategory:",
-            reply_markup=ReplyKeyboardMarkup(subcat_keyboard, one_time_keyboard=True),
+            "❌ Unknown category. Please select one from the list, or /cancel to stop:",
+            reply_markup=ReplyKeyboardMarkup(add_emoji_to_keyboard(EXPENSE_CATEGORIES, "💸"), one_time_keyboard=True),
         )
-        return SUBCATEGORY
-    else:
-        # If no subcategories defined, skip to amount
-        await update.message.reply_text(
-            f"Category: {selected_category}\n\n"
-            "Now, enter the amount (numbers only):",
-            reply_markup=ReplyKeyboardRemove(),
-        )
-        return AMOUNT
+        return CATEGORY
+    
+    context.user_data["category"] = selected_category
+    await update.message.reply_text(
+        f"Category: {selected_category}\n\n"
+        "Please select a subcategory:",
+        reply_markup=ReplyKeyboardMarkup(
+            add_emoji_to_keyboard(SUBCATEGORIES[selected_category], "💸"), one_time_keyboard=True
+        ),
+    )
+    return SUBCATEGORY
 
 
 async def subcategory(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Store subcategory and ask for amount"""
-    selected_subcategory = update.message.text.replace("💸 ", "").replace("💵 ", "").replace("📈 ", "").strip()
+    text = update.message.text.replace("💸 ", "").replace("💵 ", "").replace("📈 ", "").strip()
     category = context.user_data["category"]
     
-    # Validate subscription length
-    if category in TEXT_SUBCATEGORY_CATEGORIES:
-        if len(selected_subcategory) > MAX_SUBSCRIPTION:
+    if context.user_data.get("awaiting_custom_name"):
+        # Free-text name, after choosing "Outra"
+        if len(text) > MAX_SUBSCRIPTION:
             await update.message.reply_text(
                 f"❌ Subscription name too long! Maximum {MAX_SUBSCRIPTION} characters.\n\n"
                 f"Please write a shorter name:"
             )
             return SUBCATEGORY
-        if len(selected_subcategory) < 2:
+        if len(text) < 2:
             await update.message.reply_text(
                 "❌ Subscription name too short! Minimum 2 characters.\n\n"
                 "Please write a valid name:"
+            )
+            return SUBCATEGORY
+        selected_subcategory = match_subscription(text) or text
+        context.user_data.pop("awaiting_custom_name")
+    else:
+        selected_subcategory = find_option(text, SUBCATEGORIES[category])
+        if selected_subcategory is None:
+            emoji = {"Incomes": "💵", "Invest": "📈"}.get(category, "💸")
+            await update.message.reply_text(
+                "❌ Unknown subcategory. Please select one from the list, or /cancel to stop:",
+                reply_markup=ReplyKeyboardMarkup(
+                    add_emoji_to_keyboard(SUBCATEGORIES[category], emoji), one_time_keyboard=True
+                ),
+            )
+            return SUBCATEGORY
+        if selected_subcategory == TEXT_SUBCATEGORY_OPTIONS.get(category):
+            context.user_data["awaiting_custom_name"] = True
+            await update.message.reply_text(
+                "Please write the name of the subscription:\n\n"
+                "💡 Use /cancel to stop.",
+                reply_markup=ReplyKeyboardRemove(),
             )
             return SUBCATEGORY
     
@@ -2121,9 +2020,9 @@ async def generate_and_send_summary(update: Update, user_id: int, period_type: s
         if expense_totals:
             expense_grand_total = 0.0
             expense_count = 0
-            message += "💸 *Expenses:*\n"
+            message += "💸 *Despesas:*\n"
             for row in expense_totals:
-                cat_key = f"{row['category']} > {row['subcategory']}"
+                cat_key = f"{display_category(row['category'])} > {row['subcategory']}"
                 total = row['total']
                 count = row['count']
                 expense_grand_total += total
@@ -2132,15 +2031,15 @@ async def generate_and_send_summary(update: Update, user_id: int, period_type: s
             message += f"  📝 *Total:* €{expense_grand_total:.2f} ({expense_count} entries)\n\n"
         else:
             expense_grand_total = 0.0
-            message += "💸 *Expenses:* €0.00\n\n"
+            message += "💸 *Despesas:* €0.00\n\n"
         
         # Incomes section
         if income_totals:
             income_grand_total = 0.0
             income_count = 0
-            message += "💵 *Incomes:*\n"
+            message += "💵 *Receitas:*\n"
             for row in income_totals:
-                cat_key = f"{row['category']} > {row['subcategory']}"
+                cat_key = f"{display_category(row['category'])} > {row['subcategory']}"
                 total = row['total']
                 count = row['count']
                 income_grand_total += total
@@ -2149,7 +2048,7 @@ async def generate_and_send_summary(update: Update, user_id: int, period_type: s
             message += f"  📝 *Total:* €{income_grand_total:.2f} ({income_count} entries)\n\n"
         else:
             income_grand_total = 0.0
-            message += "💵 *Incomes:* €0.00\n\n"
+            message += "💵 *Receitas:* €0.00\n\n"
 
         # Investments section (separate from expenses)
         if invest_totals:
@@ -2157,7 +2056,7 @@ async def generate_and_send_summary(update: Update, user_id: int, period_type: s
             invest_count = 0
             message += "📈 *Investido:*\n"
             for row in invest_totals:
-                cat_key = f"{row['category']} > {row['subcategory']}"
+                cat_key = f"{display_category(row['category'])} > {row['subcategory']}"
                 total = row['total']
                 count = row['count']
                 invested_grand_total += total
@@ -2300,7 +2199,7 @@ async def handle_delete_number(update: Update, context: ContextTypes.DEFAULT_TYP
         # Show confirmation
         await update.message.reply_text(
             f"✅ Deleted {entry_type.lower()}:\n\n"
-            f"📋 Category: {row['category']}\n"
+            f"📋 Category: {display_category(row['category'])}\n"
             f"🏷️ Subcategory: {row['subcategory']}\n"
             f"💵 Amount: €{row['amount']:.2f}\n"
             f"📝 Description: {row['description']}\n\n"
@@ -2523,11 +2422,11 @@ async def show_delete_entries(update: Update, context: ContextTypes.DEFAULT_TYPE
     
     idx = 1
     for exp in expenses:
-        message += f"{idx}. 💸 {exp['date']} | {exp['category']} > {exp['subcategory']}: €{exp['amount']:.2f}\n"
+        message += f"{idx}. 💸 {exp['date']} | {display_category(exp['category'])} > {exp['subcategory']}: €{exp['amount']:.2f}\n"
         idx += 1
     
     for inc in incomes:
-        message += f"{idx}. 💵 {inc['date']} | {inc['category']} > {inc['subcategory']}: €{inc['amount']:.2f}\n"
+        message += f"{idx}. 💵 {inc['date']} | {display_category(inc['category'])} > {inc['subcategory']}: €{inc['amount']:.2f}\n"
         idx += 1
     
     message += f"\nSelect number to delete (1-{len(context.user_data['delete_entries'])}) or /cancel"
@@ -2731,11 +2630,11 @@ async def show_edit_entries(update: Update, context: ContextTypes.DEFAULT_TYPE, 
     
     idx = 1
     for exp in expenses:
-        message += f"{idx}. 💸 {exp['date']} | {exp['category']} > {exp['subcategory']}: €{exp['amount']:.2f}\n"
+        message += f"{idx}. 💸 {exp['date']} | {display_category(exp['category'])} > {exp['subcategory']}: €{exp['amount']:.2f}\n"
         idx += 1
     
     for inc in incomes:
-        message += f"{idx}. 💵 {inc['date']} | {inc['category']} > {inc['subcategory']}: €{inc['amount']:.2f}\n"
+        message += f"{idx}. 💵 {inc['date']} | {display_category(inc['category'])} > {inc['subcategory']}: €{inc['amount']:.2f}\n"
         idx += 1
     
     message += f"\nSelect number to edit (1-{len(context.user_data['edit_entries'])}) or /cancel"
@@ -2779,7 +2678,7 @@ async def handle_edit_number(update: Update, context: ContextTypes.DEFAULT_TYPE)
         # Show what can be edited
         await update.message.reply_text(
             f"✏️ Editing {entry_type.lower()}:\n\n"
-            f"📋 Category: {row['category']}\n"
+            f"📋 Category: {display_category(row['category'])}\n"
             f"🏷️ Subcategory: {row['subcategory']}\n"
             f"💵 Amount: €{row['amount']:.2f}\n"
             f"📝 Description: {row['description']}\n\n"
@@ -2897,7 +2796,7 @@ async def handle_edit_value(update: Update, context: ContextTypes.DEFAULT_TYPE):
         data = context.user_data["edit_entry_data"]
         await update.message.reply_text(
             f"✅ {entry_type} updated successfully!\n\n"
-            f"📋 Category: {data['category']}\n"
+            f"📋 Category: {display_category(data['category'])}\n"
             f"🏷️ Subcategory: {data['subcategory']}\n"
             f"💵 Amount: €{data['amount']:.2f}\n"
             f"📝 Description: {data['description']}"

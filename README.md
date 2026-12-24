@@ -128,16 +128,29 @@ python run_bot.py
 
 | Category | Subcategories |
 |----------|---------------|
-| 🏠 **Home** | Rent, Light, Water, Net, Me Mimei, Other |
-| 🚗 **Car** | Fuel, Insurance, Maintenance, Parking, Via Verde, Other |
-| 🎉 **Lazer** | Dining Out, Movies/Shows, Hobbies, Coffees, Other |
-| ✈️ **Travel** | Flights, Hotels, Transportation, Food, Activities, Other |
-| 📱 **Subscriptions** | Free text (custom subcategory name) |
-| 🛒 **Needs** | Groceries, Clothing, Personal Care, Other |
-| ⚕️ **Health** | Doctor, Pharmacy, Hospital_Urgency, Gym, Supplements, Other |
-| 🎁 **Others** | Gifts, Pet, Mi Mimei, Maomao, Other |
-| 💵 **Incomes** | Refeição, Subsídio, Bónus, Salary, Interest, Others |
-| 📈 **Invest** | XTB, GoParity, Poupança, Ajuntamento |
+| 🏠 **Casa** | Renda, Luz, Água, Net, Mimei-me, Compras |
+| 🚗 **Carro** | Gasóleo, Manutenção, Via Verde/Parques |
+| 📺 **Subscrições** | Prime, Netflix, Disney+, iCloud, Spotify, Telemóvel, Outra (free text) |
+| 🎮 **Lazer** | Restauração, Café, Saídas |
+| ✈️ **Viagens** | Voo, Estadia, Outros |
+| 🛒 **Necessidades** | Barbeiro, Roupa, Supermercado, Outros |
+| 🏥 **Saúde** | Farmácia, Suplementos, Hospital |
+| 📦 **Outros** | Be, Mi mimei, Prendas, Pet, Outros |
+| 💵 **Receitas** | Salário, Coverflex, Vinted, Cashback, Juros Revolut, Juros P2P, Juros TR, Dividendos XTB, Outros |
+| 📈 **Investimentos** | XTB, Go Parity, Emergência, Trade Republic |
+
+All categories are defined in `src/categories.py`.
+
+### Migrating old entries
+
+Entries saved with the old category names can be converted with a separate script. It only simulates by default:
+
+```bash
+python src/migrate_categories.py            # show what would change
+python src/migrate_categories.py --apply    # back up the database, then write
+```
+
+Stop the bot before using `--apply`. The backup is saved next to the database.
 
 </details>
 
@@ -278,19 +291,22 @@ docker compose up -d --build
 
 ```
 User: /add
-Bot:  Select a category: [Home] [Car] [Lazer] ...
+Bot:  Please select a type: [Despesas] [Receitas] [Investimentos]
 
-User: Home
-Bot:  Select a subcategory: [Rent] [Light] [Groceries] ...
+User: Despesas
+Bot:  Please select an expense category: [Casa] [Carro] [Lazer] ...
 
-User: Groceries
-Bot:  Enter the amount (€):
+User: Casa
+Bot:  Please select a subcategory: [Renda] [Luz] [Água] ...
+
+User: Luz
+Bot:  Now, enter the amount (numbers only):
 
 User: 45.50
 Bot:  ✅ Expense saved successfully!
-      📋 Category: Home
-      🏷️ Subcategory: Groceries
-      💵 Amount: €45.50
+      📋 Category: Casa
+      🏷️ Subcategory: Luz
+      💸 Amount: €45.50
 ```
 
 ---
