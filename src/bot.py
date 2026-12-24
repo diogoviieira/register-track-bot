@@ -2750,8 +2750,6 @@ async def handle_edit_number(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         choice = int(update.message.text)
         entries = context.user_data.get("edit_entries", [])
-        table = context.user_data.get("target_table", "expenses")
-        entry_type = context.user_data.get("entry_type", "Expense")
         
         if not entries or choice < 1 or choice > len(entries):
             await update.message.reply_text(
@@ -2761,6 +2759,12 @@ async def handle_edit_number(update: Update, context: ContextTypes.DEFAULT_TYPE)
         
         # Store the selected entry for editing
         row = entries[choice - 1]
+        
+        # The list mixes expenses and incomes, so the table depends on the entry
+        is_income = row['category'] == 'Incomes'
+        table = "incomes" if is_income else "expenses"
+        entry_type = "Income" if is_income else "Expense"
+        
         context.user_data["edit_entry_id"] = row['id']
         context.user_data["edit_entry_table"] = table
         context.user_data["edit_entry_type"] = entry_type
